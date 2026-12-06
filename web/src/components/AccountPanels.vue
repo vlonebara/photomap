@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { X } from '@lucide/vue'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
 import type { Coordinates, Viewer } from '../api/types'
 import AuthPanel from './AuthPanel.vue'
 import ModerationPanel from './ModerationPanel.vue'
@@ -15,6 +15,7 @@ const props = defineProps<{
   mapUpdate: number
   coordinates: Coordinates | null
   uploadKey: number
+  standalone?: boolean
 }>()
 const emit = defineEmits<{
   close: []
@@ -27,6 +28,7 @@ const emit = defineEmits<{
 }>()
 
 const dialog = ref<HTMLDialogElement | null>(null)
+const headingId = useId()
 const authMode = ref<'signin' | 'register'>('signin')
 const uploadLoaded = ref(false)
 const busy = ref(false)
@@ -44,6 +46,7 @@ const heading = computed(() => {
 })
 
 function syncDialog() {
+  if (props.standalone) return
   if (props.panel && !dialog.value?.open) {
     dialog.value?.showModal()
   }
@@ -95,23 +98,24 @@ function uploaded() {
 }
 
 function openPhoto(id: number) {
-  close()
+  if (busy.value) return
   emit('openPhoto', id)
 }
 </script>
 
 <template>
-  <dialog
+  <component
+    :is="standalone ? 'section' : 'dialog'"
     ref="dialog"
     class="account-panel"
-    :class="{ 'account-panel-wide': panel === 'moderation' || panel === 'account' }"
-    aria-labelledby="account-panel-title"
+    :class="{ 'account-panel-wide': panel === 'moderation' || panel === 'account', 'account-panel-standalone': standalone }"
+    :aria-labelledby="headingId"
     @cancel.prevent="close"
-    @click.self="close"
+    @click.self="!standalone && close()"
   >
     <div class="panel-layout">
       <header class="panel-header">
-        <h2 id="account-panel-title">{{ heading }}</h2>
+        <h2 :id="headingId">{{ heading }}</h2>
         <button class="button button-icon panel-close" type="button" aria-label="Закрыть" :disabled="busy" @click="close">
           <X :size="20" aria-hidden="true" />
         </button>
@@ -134,7 +138,7 @@ function openPhoto(id: number) {
         />
 
         <ModerationPanel
-          v-else-if="panel === 'moderation' && viewer?.role === 'moderator'"
+          v-else-if="panel === 'moderation' && viewer && (viewer.role === 'moderator' || viewer.role === 'admin')"
           :key="viewer.id"
           :map-update="mapUpdate"
           @session-expired="emit('sessionExpired')"
@@ -155,7 +159,7 @@ function openPhoto(id: number) {
         />
       </div>
     </div>
-  </dialog>
+  </component>
 </template>
 
 <style>
@@ -176,6 +180,7 @@ function openPhoto(id: number) {
 }
 
 .account-panel-wide { width: min(100% - 28px, 690px); }
+.account-panel-standalone { position: static; display: block; width: 100%; max-height: none; margin: 0 0 20px; border-radius: 4px; box-shadow: none; }
 .account-panel::backdrop { background: #18242170; }
 
 .account-panel .panel-header {

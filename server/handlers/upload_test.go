@@ -53,6 +53,27 @@ func TestUploadValidation(t *testing.T) {
 	f.upload(t, owner, map[string]string{"endYear": "1950"}, image, 201)
 }
 
+func TestUploadRemovesMediaWhenDatabaseWriteFails(t *testing.T) {
+	t.Parallel()
+	f := newAPI(t)
+	owner := f.register(t, "owner@example.test", false)
+	if _, err := f.store.DB.ExecContext(t.Context(), `
+		CREATE TRIGGER fail_photo_insert BEFORE INSERT ON photos
+		BEGIN SELECT RAISE(ABORT, 'injected insert failure'); END;
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	f.upload(t, owner, nil, testImage(t), 500)
+	files, err := os.ReadDir(f.media)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 0 {
+		t.Fatalf("failed upload left %d media files", len(files))
+	}
+}
+
 func TestPrivateMediaCannotEscapeItsDirectory(t *testing.T) {
 	t.Parallel()
 	f := newAPI(t)

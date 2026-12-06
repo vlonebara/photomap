@@ -2,10 +2,22 @@
 *.db
 # local environment settings
 *.env
+.env.*
+!.env.example
 # editor settings
 .vscode
+.DS_Store
 # node modules
 node_modules/
-# demo files
-demo
-!/server/demo/
+# generated builds and local reports
+dist/
+coverage/
+*.test
+*.log
+coverage.out
+backups/
+# uploaded media and SQLite journal files
+server/media/*
+!server/media/.gitkeep
+*.db-wal
+*.db-shm

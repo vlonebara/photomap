@@ -9,7 +9,7 @@ import (
 )
 
 // time limit for active requests during shutdown
-const shutdownTimeout = 10 * time.Second
+const shutdownTimeout = 15 * time.Second
 
 // server initialization
 func NewServer(addr string, router http.Handler) *http.Server {

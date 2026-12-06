@@ -69,6 +69,9 @@ func newAPI(t *testing.T) *apiFixture {
 	}
 
 	store := db.NewStore(connection)
+	if err := db.Migrate(t.Context(), connection); err != nil {
+		t.Fatal(err)
+	}
 	auth, err := service.NewAuthService(store, testSecret)
 	if err != nil {
 		t.Fatal(err)

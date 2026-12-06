@@ -85,7 +85,7 @@ func requireUser(next http.Handler) http.Handler {
 
 func moderatorOnly(next http.Handler) http.Handler {
 	return requireUser(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if viewer(r).Role != "moderator" {
+		if viewer(r).Role != "moderator" && viewer(r).Role != "admin" {
 			writeError(w, service.ErrForbidden)
 			return
 		}

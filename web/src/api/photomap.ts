@@ -1,5 +1,6 @@
 import { apiBase, request } from './client'
 import type {
+  Account, AccountPatch, AccountAction, AuditEntry,
   ManagedPhoto,
   ModerationAction,
   ModerationFilter,
@@ -26,7 +27,46 @@ interface ReportResult {
 
 export const mapEventsUrl = apiBase + '/events'
 
+function isAccount(value: unknown): value is Account {
+  if (!value || typeof value !== 'object') return false
+  const row = value as Record<string, unknown>
+  return typeof row.id === 'string' && typeof row.name === 'string' && typeof row.email === 'string'
+    && (row.role === 'user' || row.role === 'moderator' || row.role === 'admin') && typeof row.banned === 'boolean'
+}
+
+function isAuditEntry(value: unknown): value is AuditEntry {
+  if (!value || typeof value !== 'object') return false
+  const row = value as Record<string, unknown>
+  return typeof row.id === 'string' && typeof row.actorId === 'string' && typeof row.targetId === 'string'
+    && typeof row.action === 'string' && row.action.length > 0
+    && typeof row.createdAt === 'number' && Number.isSafeInteger(row.createdAt)
+    && Math.abs(row.createdAt) <= 8640000000000
+}
+
+function unexpectedFormat(): never {
+  throw new Error('Сервер PhotoMap вернул ответ в неожиданном формате.')
+}
+
 export const photoMapApi = {
+  async listAccounts(query = '', signal?: AbortSignal, limit = 50, offset = 0): Promise<Account[]> {
+    const rows = await request<unknown>(`/admin/users?${new URLSearchParams({ q: query, limit: String(limit), offset: String(offset) })}`, { signal })
+    if (!Array.isArray(rows) || !rows.every(isAccount)) unexpectedFormat()
+    return rows
+  },
+  async listAudit(signal?: AbortSignal, limit = 50, offset = 0): Promise<AuditEntry[]> {
+    const rows = await request<unknown>(`/admin/audit?${new URLSearchParams({ limit: String(limit), offset: String(offset) })}`, { signal })
+    if (!Array.isArray(rows) || !rows.every(isAuditEntry)) unexpectedFormat()
+    return rows
+  },
+  async updateAccount(id: string, body: AccountPatch): Promise<Account> {
+    const account = await request<unknown>(`/admin/users/${encodeURIComponent(id)}`, { method: 'PATCH', body })
+    if (!isAccount(account)) unexpectedFormat()
+    return account
+  },
+  changeAccountState(id: string, action: AccountAction) {
+    const path = `/admin/users/${encodeURIComponent(id)}`
+    return request<void>(action === 'delete' ? path : `${path}/${action}`, { method: action === 'delete' ? 'DELETE' : 'POST' })
+  },
   getViewer(signal?: AbortSignal) {
     return request<Viewer>('/auth/me', { signal })
   },
@@ -72,9 +112,10 @@ export const photoMapApi = {
   removeOwnPhoto(id: number) {
     return request<void>(`/me/photos/${id}`, { method: 'DELETE' })
   },
-  listModerationPhotos(filter: ModerationFilter, signal?: AbortSignal) {
-    const query = filter === 'queue' ? '' : `?status=${filter}`
-    return request<ManagedPhoto[]>(`/moderation/photos${query}`, { signal })
+  listModerationPhotos(filter: ModerationFilter, signal?: AbortSignal, search = '') {
+    const query = new URLSearchParams({ query: search })
+    if (filter !== 'queue') query.set('status', filter)
+    return request<ManagedPhoto[]>(`/moderation/photos?${query}`, { signal })
   },
   getModerationPhoto(id: number, signal?: AbortSignal) {
     return request<ManagedPhoto>(`/moderation/photos/${id}`, { signal })

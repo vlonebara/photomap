@@ -6,17 +6,13 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
-	"net/mail"
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/vlonebara/photomap/db"
 	"golang.org/x/crypto/bcrypt"
-	"modernc.org/sqlite"
-	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const SessionDuration = 24 * time.Hour
@@ -39,7 +35,7 @@ func NewAuthService(store *db.Store, secret string) (*AuthService, error) {
 		return nil, errors.New("JWT_SECRET must contain at least 32 bytes")
 	}
 
-	dummyHash, err := bcrypt.GenerateFromPassword([]byte(rand.Text()), bcrypt.DefaultCost)
+	dummyHash, err := passwordHash(rand.Text())
 	if err != nil {
 		return nil, err
 	}
@@ -47,56 +43,35 @@ func NewAuthService(store *db.Store, secret string) (*AuthService, error) {
 	return &AuthService{
 		store:     store,
 		secret:    []byte(secret),
-		dummyHash: dummyHash,
+		dummyHash: []byte(dummyHash),
 	}, nil
-}
-
-// checking email without accepting display names or malformed addresses
-func normalizeEmail(value string) (string, error) {
-	email := strings.ToLower(strings.TrimSpace(value))
-	address, err := mail.ParseAddress(email)
-	if err != nil || address.Address != email || len(email) > 254 {
-		return "", invalid("email", "Введите корректный email")
-	}
-
-	return email, nil
 }
 
 // registration and initial session are committed together
 func (s *AuthService) Register(ctx context.Context, name, email, password string) (Session, error) {
 	var result Session
-	email, err := normalizeEmail(email)
+	input, err := normalizeCredentials(AccountCredentials{
+		Name:     name,
+		Email:    email,
+		Password: password,
+	})
 	if err != nil {
 		return result, err
 	}
 
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return result, invalid("name", "Укажите имя")
-	}
-
-	if utf8.RuneCountInString(password) < 8 || len(password) > 72 {
-		return result, invalid("password", "Пароль должен содержать от 8 символов и не более 72 байт")
-	}
-
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	hash, err := passwordHash(input.Password)
 	if err != nil {
 		return result, err
 	}
 
 	err = s.store.WithTx(ctx, func(q *db.Queries) error {
 		user, err := q.CreateUser(ctx, db.CreateUserParams{
-			Name:         name,
-			Email:        email,
-			PasswordHash: string(hash),
+			Name:         input.Name,
+			Email:        input.Email,
+			PasswordHash: hash,
 		})
 		if err != nil {
-			var databaseError *sqlite.Error
-			if errors.As(err, &databaseError) && databaseError.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE {
-				return ErrEmailExists
-			}
-
-			return err
+			return accountWriteError(err)
 		}
 
 		result, err = s.newSession(ctx, q, User{ID: user.ID, Name: user.Name, Email: user.Email, Role: user.Role})
@@ -129,6 +104,13 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (Sessio
 	}
 
 	err = s.store.WithTx(ctx, func(q *db.Queries) error {
+		account, err := q.GetAccount(ctx, user.ID)
+		if err != nil {
+			return err
+		}
+		if account.Banned != 0 || account.Deleted != 0 || account.System != 0 {
+			return ErrCredentials
+		}
 		var sessionError error
 		result, sessionError = s.newSession(ctx, q, User{ID: user.ID, Name: user.Name, Email: user.Email, Role: user.Role})
 		return sessionError
@@ -205,7 +187,16 @@ func (s *AuthService) Authenticate(ctx context.Context, value string) (User, err
 // revoking the current session without keeping a usable token
 func (s *AuthService) Logout(ctx context.Context, value string) error {
 	hash := sha256.Sum256([]byte(value))
-	return s.store.WithTx(ctx, func(q *db.Queries) error { return q.DeleteSession(ctx, hash[:]) })
+	return s.store.WithTx(ctx, func(q *db.Queries) error {
+		return q.DeleteSession(ctx, hash[:])
+	})
+}
+
+// removing sessions that can no longer authenticate
+func (s *AuthService) CleanupExpiredSessions(ctx context.Context) error {
+	return s.store.WithTx(ctx, func(q *db.Queries) error {
+		return q.DeleteExpiredSessions(ctx, time.Now().Unix())
+	})
 }
 
 // moderator permissions are checked using the database identity
@@ -214,7 +205,7 @@ func requireModerator(user *User) error {
 		return ErrUnauthorized
 	}
 
-	if user.Role != "moderator" {
+	if user.Role != "moderator" && user.Role != "admin" {
 		return ErrForbidden
 	}
 

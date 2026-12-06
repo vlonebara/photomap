@@ -2,13 +2,18 @@
 module github.com/vlonebara/photomap
 
 // go version
-go 1.26.1
+go 1.27.4
 
-// http router
-require github.com/go-chi/chi/v5 v5.5.0
-
-// sqlite driver
-require modernc.org/sqlite v1.62.0
+// application dependencies
+require (
+	github.com/disintegration/imaging v1.6.2
+	github.com/go-chi/chi/v5 v5.5.0
+	github.com/golang-jwt/jwt/v5 v5.3.1
+	github.com/golang/geo v0.0.0-20261106073233-5e8d6967632a
+	golang.org/x/crypto v0.59.0
+	golang.org/x/image v0.48.0
+	modernc.org/sqlite v1.63.0
+)
 
 // driver dependencies
 require (
@@ -20,13 +25,5 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
-	modernc.org/memory v1.12.1 // indirect
-)
-
-require (
-	github.com/disintegration/imaging v1.6.2
-	github.com/golang-jwt/jwt/v5 v5.3.1
-	github.com/golang/geo v0.0.0-20261106073233-5e8d6967632a
-	golang.org/x/crypto v0.59.0
-	golang.org/x/image v0.48.0
+	modernc.org/memory v1.13.0 // indirect
 )

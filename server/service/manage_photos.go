@@ -33,32 +33,25 @@ func managedPhoto(row db.GetPhotoRow) Photo {
 
 // checking ownership or moderator rights before private access
 func (s *PhotoService) managed(ctx context.Context, id int64, user *User, moderator bool) (db.GetPhotoRow, error) {
-	if user == nil {
-		return db.GetPhotoRow{}, ErrUnauthorized
-	}
-
-	if moderator {
-		if err := requireModerator(user); err != nil {
-			return db.GetPhotoRow{}, err
+	var row db.GetPhotoRow
+	err := s.read(ctx, func(q *db.Queries) error {
+		if err := activeAccount(ctx, q, user, moderator); err != nil {
+			return err
 		}
-	}
-
-	row, err := s.store.GetPhoto(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return row, ErrNotFound
-	}
-
-	if err != nil {
-		return row, err
-	}
-
-	if !moderator {
-		if err := requireOwner(user, row.AuthorID); err != nil {
-			return row, err
+		var err error
+		row, err = q.GetPhoto(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
 		}
-	}
-
-	return row, nil
+		if err != nil {
+			return err
+		}
+		if !moderator {
+			return requireOwner(user, row.AuthorID)
+		}
+		return nil
+	})
+	return row, err
 }
 
 func (s *PhotoService) GetManaged(ctx context.Context, id int64, user *User, moderator bool) (Photo, error) {
@@ -75,7 +68,15 @@ func (s *PhotoService) ListOwn(ctx context.Context, user *User) ([]Photo, error)
 		return nil, ErrUnauthorized
 	}
 
-	rows, err := s.store.ListOwnPhotos(ctx, user.ID)
+	var rows []db.ListOwnPhotosRow
+	err := s.read(ctx, func(q *db.Queries) error {
+		if err := activeAccount(ctx, q, user, false); err != nil {
+			return err
+		}
+		var err error
+		rows, err = q.ListOwnPhotos(ctx, user.ID)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -102,9 +103,18 @@ func (s *PhotoService) Upload(ctx context.Context, user *User, draft PhotoDraft,
 	if err != nil {
 		return Photo{}, err
 	}
+	committed := false
+	defer func() {
+		if !committed {
+			s.media.Remove(image.Key, image.ThumbnailKey)
+		}
+	}()
 
 	var id int64
 	err = s.change(ctx, func(q *db.Queries) error {
+		if err := activeAccount(ctx, q, user, false); err != nil {
+			return err
+		}
 		var err error
 		id, err = q.CreatePhoto(ctx, db.CreatePhotoParams{
 			AuthorID:     user.ID,
@@ -127,6 +137,7 @@ func (s *PhotoService) Upload(ctx context.Context, user *User, draft PhotoDraft,
 	if err != nil {
 		return Photo{}, err
 	}
+	committed = true
 
 	return s.GetManaged(ctx, id, user, false)
 }
@@ -134,6 +145,9 @@ func (s *PhotoService) Upload(ctx context.Context, user *User, draft PhotoDraft,
 // removing public access while preserving the record, files and reactions
 func (s *PhotoService) Remove(ctx context.Context, id int64, user *User) error {
 	return s.change(ctx, func(q *db.Queries) error {
+		if err := activeAccount(ctx, q, user, false); err != nil {
+			return err
+		}
 		row, err := q.GetPhoto(ctx, id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound

@@ -1,0 +1,72 @@
+services:
+  backend:
+    build:
+      context: .
+      target: backend
+    deploy:
+      replicas: 1
+    secrets:
+      - jwt_secret
+      - admin_password
+    environment:
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      ADMIN_NAME: ${ADMIN_NAME:?Set ADMIN_NAME in .env}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL in .env}
+    volumes:
+      - photomap_data_v1:/app/data
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    mem_limit: 1g
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  frontend:
+    build:
+      context: .
+      target: frontend
+    deploy:
+      replicas: 1
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${PHOTOMAP_BIND:-127.0.0.1}:${PHOTOMAP_PORT:-8080}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 15s
+    mem_limit: 128m
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+# reading the key from .env and mounting it only into the API container
+secrets:
+  jwt_secret:
+    environment: JWT_SECRET
+  admin_password:
+    environment: ADMIN_PASSWORD
+
+# database, WAL files, originals and thumbnails share one persistent volume
+volumes:
+  photomap_data_v1:

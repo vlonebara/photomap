@@ -63,6 +63,15 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (CreateU
 	return i, err
 }
 
+const deleteExpiredSessions = `-- name: DeleteExpiredSessions :exec
+DELETE FROM sessions WHERE expires_at <= ?
+`
+
+func (q *Queries) DeleteExpiredSessions(ctx context.Context, expiresAt int64) error {
+	_, err := q.db.ExecContext(ctx, deleteExpiredSessions, expiresAt)
+	return err
+}
+
 const deleteSession = `-- name: DeleteSession :exec
 DELETE FROM sessions WHERE token_hash = ?
 `
@@ -76,6 +85,7 @@ const getSessionUser = `-- name: GetSessionUser :one
 SELECT u.id, u.name, u.email, u.role
 FROM sessions AS s JOIN users AS u ON u.id = s.user_id
 WHERE s.token_hash = ? AND s.expires_at > ?
+AND NOT EXISTS (SELECT 1 FROM account_state a WHERE a.user_id=u.id AND (a.banned=1 OR a.deleted=1 OR a.system=1))
 `
 
 type GetSessionUserParams struct {

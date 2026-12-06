@@ -8,6 +8,26 @@ import (
 	"database/sql"
 )
 
+type AccountState struct {
+	UserID  int64
+	Banned  int64
+	Deleted int64
+	System  int64
+}
+
+type AdministratorIdentity struct {
+	ID     int64
+	UserID int64
+}
+
+type AuditLog struct {
+	ID        int64
+	ActorID   int64
+	TargetID  int64
+	Action    string
+	CreatedAt int64
+}
+
 type MapState struct {
 	ID       int64
 	Revision int64
@@ -54,6 +74,11 @@ type PhotoStar struct {
 	PhotoID   int64
 	UserID    int64
 	CreatedAt int64
+}
+
+type PhotoTransfer struct {
+	PhotoID int64
+	UserID  int64
 }
 
 type PublicPhoto struct {

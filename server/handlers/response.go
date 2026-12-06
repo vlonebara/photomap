@@ -67,6 +67,9 @@ func writeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, service.ErrConflict):
 		status = http.StatusConflict
 		response = apiError{Code: "invalid_state", Message: "Действие недоступно в текущем статусе"}
+	case errors.Is(err, service.ErrProtectedAdmin):
+		status = http.StatusConflict
+		response = apiError{Code: "protected_admin", Message: "Главного администратора из настроек сервера нельзя блокировать, удалять или понижать"}
 	}
 
 	if status == http.StatusInternalServerError {

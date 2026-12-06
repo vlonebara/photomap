@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { Check, CircleAlert, CircleX, MapPin, Plus, Search, ShieldCheck, UserRound } from '@lucide/vue'
-import { onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { Check, CircleAlert, CircleX, MapPin, Moon, Plus, Search, ShieldCheck, Sun, UserRound } from '@lucide/vue'
+import { nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { errorMessage, isApiError } from './api/client'
 import { photoMapApi } from './api/photomap'
 import type { Coordinates, PublicPhoto, Viewer } from './api/types'
 import AccountPanels from './components/AccountPanels.vue'
+import AdminPanel from './components/AdminPanel.vue'
 import MapCanvas from './components/MapCanvas.vue'
 import SeriesPanel from './components/SeriesPanel.vue'
 import { usePhotoMap } from './composables/usePhotoMap'
@@ -25,6 +26,13 @@ const point = ref<Coordinates | null>(null)
 const focus = ref<{ coordinates: Coordinates; token: number } | null>(null)
 const notice = ref('')
 const noticeIsError = ref(false)
+const route = ref(normalizePath(window.location.pathname))
+const theme = ref<'light' | 'dark'>('light')
+try {
+  if (localStorage.getItem('photomap-theme') === 'dark') theme.value = 'dark'
+} catch {
+  // Storage may be blocked; the theme still works for this visit.
+}
 
 let focusToken = 0
 let focusPhotoId: number | null = null
@@ -51,6 +59,7 @@ function notify(message: string, failed = false) {
 }
 
 function openPhoto(id: number, moveMap = false, fromSeries = false) {
+  navigate('/')
   focusPhotoId = moveMap ? id : null
   void gallery.select(id, fromSeries)
 }
@@ -92,7 +101,7 @@ function resetExplore() {
 }
 
 function choosePoint() {
-  panel.value = null
+  navigate('/')
   picking.value = true
 }
 
@@ -133,6 +142,40 @@ function closePanel() {
   }
 }
 
+function navigate(path: string) {
+  path = normalizePath(path)
+  if (window.location.pathname !== path) history.pushState({}, '', path)
+  syncRoute()
+}
+
+function syncRoute() {
+  const changed = route.value !== normalizePath(window.location.pathname)
+  route.value = normalizePath(window.location.pathname)
+  panel.value = null
+  resumeUpload = false
+  picking.value = false
+  if (changed) void nextTick(() => document.querySelector<HTMLElement>('main')?.focus())
+}
+
+function normalizePath(path: string) {
+  return path.replace(/\/+$/, '') || '/'
+}
+
+function followLink(event: MouseEvent, path: string) {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  event.preventDefault()
+  navigate(path)
+}
+
+function toggleTheme() {
+  theme.value = theme.value === 'dark' ? 'light' : 'dark'
+  try {
+    localStorage.setItem('photomap-theme', theme.value)
+  } catch {
+    // A storage failure must not prevent changing the current theme.
+  }
+}
+
 function setViewer(user: Viewer | null) {
   sessionRequest?.abort()
   viewer.value = user
@@ -150,7 +193,7 @@ watch(viewer, (user, previous) => {
     picking.value = false
     uploadKey.value++
     closePanel()
-  } else if (panel.value === 'moderation' && user?.role !== 'moderator') {
+  } else if (panel.value === 'moderation' && user?.role !== 'moderator' && user?.role !== 'admin') {
     closePanel()
   }
 })
@@ -237,25 +280,30 @@ function readPhotoLink() {
 }
 
 onMounted(() => {
+  document.documentElement.dataset.theme = theme.value
   readPhotoLink()
   gallery.start()
   void restoreSession()
   window.addEventListener('focus', restoreSession)
   window.addEventListener('hashchange', readPhotoLink)
+  window.addEventListener('popstate', syncRoute)
 })
+
+watch(theme, value => { document.documentElement.dataset.theme = value })
 
 onUnmounted(() => {
   clearTimeout(noticeTimer)
   sessionRequest?.abort()
   window.removeEventListener('focus', restoreSession)
   window.removeEventListener('hashchange', readPhotoLink)
+  window.removeEventListener('popstate', syncRoute)
 })
 </script>
 
 <template>
   <div class="app-shell">
     <header class="topbar">
-      <button class="brand" type="button" aria-label="PhotoMap, вернуться к обзору" @click="resetExplore">
+      <button class="brand" type="button" aria-label="PhotoMap, вернуться к обзору" @click="navigate('/')">
         PhotoMap
       </button>
 
@@ -278,15 +326,16 @@ onUnmounted(() => {
       </div>
 
       <div class="header-actions">
-        <button v-if="viewer?.role === 'moderator'" type="button" class="button button-icon"
-          aria-label="Модерация" title="Модерация" @click="panel = 'moderation'">
+        <a v-if="viewer?.role === 'admin'" class="button button-icon" href="/admin" aria-label="Администрирование" title="Администрирование" @click="followLink($event, '/admin')">A</a>
+        <button type="button" class="button button-icon" :aria-label="theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'" :title="theme === 'dark' ? 'Светлая тема' : 'Тёмная тема'" @click="toggleTheme"><Sun v-if="theme === 'dark'" :size="18"/><Moon v-else :size="18"/></button>
+        <a v-if="viewer?.role === 'moderator' || viewer?.role === 'admin'" class="button button-icon" href="/moderation" aria-label="Модерация" title="Модерация" @click="followLink($event, '/moderation')">
           <ShieldCheck :size="19" aria-hidden="true" />
-        </button>
-        <button type="button" class="button login-button"
-          :aria-label="viewer ? 'Личный кабинет' : 'Войти'" :disabled="sessionLoading" @click="panel = viewer ? 'account' : 'auth'">
+        </a>
+        <a v-if="viewer" class="button login-button" href="/account" aria-label="Личный кабинет" @click="followLink($event, '/account')">
           <UserRound :size="17" aria-hidden="true" />
-          <span>{{ viewer ? 'Кабинет' : 'Войти' }}</span>
-        </button>
+          <span>Кабинет</span>
+        </a>
+        <button v-else type="button" class="button login-button" aria-label="Войти" :disabled="sessionLoading" @click="panel = 'auth'"><UserRound :size="17" aria-hidden="true" /><span>Войти</span></button>
         <button type="button" class="button button-primary add-button" aria-label="Добавить фото" :disabled="sessionLoading" @click="startUpload">
           <Plus :size="19" aria-hidden="true" />
           <span>Добавить фото</span>
@@ -294,7 +343,32 @@ onUnmounted(() => {
       </div>
     </header>
 
-    <main class="workspace">
+    <main v-if="!['/', '/account', '/moderation', '/admin'].includes(route)" class="standalone-content" tabindex="-1">
+      <h1>Страница не найдена</h1>
+      <p>Проверьте адрес или вернитесь к карте.</p>
+      <a class="button" href="/" @click="followLink($event, '/')">Вернуться к карте</a>
+    </main>
+
+    <main v-if="route === '/admin'" class="standalone-content" tabindex="-1">
+      <h1>Администрирование</h1>
+      <p v-if="sessionLoading" role="status">Проверяем сессию…</p>
+      <p v-else-if="!viewer">Войдите с правами администратора.</p>
+      <p v-else-if="viewer.role !== 'admin'" role="alert">Нет доступа к администрированию.</p>
+      <AdminPanel v-else :key="viewer.id" :viewer="viewer" @session="setViewer" @session-expired="expireSession" @changed="gallery.refresh()" />
+      <a class="button" href="/" @click="followLink($event, '/')">Вернуться к карте</a>
+    </main>
+
+    <main v-if="route === '/account' || route === '/moderation'" class="standalone-content" tabindex="-1">
+      <p class="page-kicker">PhotoMap</p>
+      <h1>{{ route === '/account' ? 'Личный кабинет' : 'Модерация' }}</h1>
+      <p v-if="sessionLoading">Проверяем сессию…</p>
+      <p v-else-if="!viewer">Для доступа войдите в аккаунт.</p>
+      <p v-else-if="route === '/moderation' && viewer.role !== 'moderator' && viewer.role !== 'admin'">Нет доступа к модерации.</p>
+      <AccountPanels v-else :standalone="true" :panel="route === '/account' ? 'account' : 'moderation'" :viewer="viewer" :map-update="mapUpdate" :upload-key="uploadKey" :coordinates="point" @close="navigate('/')" @choose-point="choosePoint" @notify="notify($event)" @open-photo="openPhoto($event, true)" @session="setViewer" @session-expired="expireSession" @changed="gallery.refresh()" />
+      <a v-if="!sessionLoading" class="button" href="/" @click="followLink($event, '/')">Вернуться к карте</a>
+    </main>
+
+    <main v-if="route === '/'" class="workspace" tabindex="-1">
       <SeriesPanel
         :series="series"
         :active-series="selectedSeries"

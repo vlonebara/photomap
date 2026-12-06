@@ -46,7 +46,7 @@ func (h *PhotoHandler) Remove(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *PhotoHandler) Queue(w http.ResponseWriter, r *http.Request) {
-	photos, err := h.photos.ModerationQueue(r.Context(), viewer(r), r.URL.Query().Get("status"))
+	photos, err := h.photos.ModerationQueue(r.Context(), viewer(r), r.URL.Query().Get("status"), r.URL.Query().Get("query"))
 	if err != nil {
 		writeError(w, err)
 		return

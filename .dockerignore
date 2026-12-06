@@ -1,0 +1,21 @@
+# local tools and dependencies
+.git
+.vscode
+**/.DS_Store
+**/node_modules
+**/dist
+**/coverage
+**/*.test
+**/*.log
+**/coverage.out
+**/backups
+
+# private configuration and working databases
+**/.env*
+**/*.env
+**/.secrets
+**/*.db
+**/*.db-*
+
+# keeping uploaded media outside application images
+server/media

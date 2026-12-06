@@ -86,6 +86,7 @@ func (m *Media) Save(reader io.Reader) (SavedImage, error) {
 	}
 
 	if err := m.write(thumbnailKey, encoded.Bytes()); err != nil {
+		m.Remove(key)
 		return SavedImage{}, err
 	}
 
@@ -103,8 +104,19 @@ func (m *Media) write(key string, data []byte) error {
 	if writeError == nil {
 		writeError = file.Sync()
 	}
+	writeError = errors.Join(writeError, file.Close())
+	if writeError != nil {
+		_ = os.Remove(filepath.Join(m.directory, key))
+	}
+	return writeError
+}
 
-	return errors.Join(writeError, file.Close())
+func (m *Media) Remove(keys ...string) {
+	for _, key := range keys {
+		if filepath.IsLocal(key) {
+			_ = os.Remove(filepath.Join(m.directory, key))
+		}
+	}
 }
 
 // checking the pixel limit without multiplying untrusted dimensions

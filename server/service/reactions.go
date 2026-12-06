@@ -21,6 +21,9 @@ func (s *PhotoService) SetStar(ctx context.Context, id int64, user *User, enable
 
 	var result StarState
 	err := s.change(ctx, func(q *db.Queries) error {
+		if err := activeAccount(ctx, q, user, false); err != nil {
+			return err
+		}
 		if _, err := q.GetPublishedPhoto(ctx, id); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
@@ -58,6 +61,9 @@ func (s *PhotoService) Report(ctx context.Context, id int64, user *User) error {
 	}
 
 	return s.change(ctx, func(q *db.Queries) error {
+		if err := activeAccount(ctx, q, user, false); err != nil {
+			return err
+		}
 		state, err := q.GetPhotoViewerState(ctx, db.GetPhotoViewerStateParams{PhotoID: id, UserID: user.ID})
 		if err != nil {
 			return err

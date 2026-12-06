@@ -3,7 +3,9 @@ version: "2"
 sql:
   # existing database schema and future application queries
   - engine: "sqlite"
-    schema: "db/schema/001_init.sql"
+    schema:
+      - "db/schema/001_init.sql"
+      - "db/schema/003_accounts.sql"
     queries: "db/queries"
     gen:
       go:

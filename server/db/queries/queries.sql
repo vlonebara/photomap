@@ -1,1 +1,0 @@
--- application queries are grouped by feature in the neighbouring SQL files

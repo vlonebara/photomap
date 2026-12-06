@@ -43,10 +43,20 @@ func NewRouter(store *db.Store, config Config) http.Handler {
 	}
 
 	authLimit := limitRequests(8)
+	accounts := &AccountHandler{accounts: service.NewAccountService(store, config.Events)}
 
 	router.Route("/api", func(api chi.Router) {
 		api.Use(sameOrigin)
 		api.Use(auth.optionalUser)
+		api.Route("/admin", func(admin chi.Router) {
+			admin.Use(requireUser)
+			admin.Get("/users", accounts.List)
+			admin.Get("/audit", accounts.Audit)
+			admin.Patch("/users/{id}", accounts.Change("update"))
+			admin.Post("/users/{id}/ban", accounts.Change("ban"))
+			admin.Post("/users/{id}/unban", accounts.Change("unban"))
+			admin.Delete("/users/{id}", accounts.Change("delete"))
+		})
 
 		api.Get("/series", photos.ListSeries)
 		api.Get("/series/{id}", photos.GetSeries)

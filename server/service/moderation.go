@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,7 +12,7 @@ import (
 )
 
 // filtering moderator lists without changing publication rules
-func (s *PhotoService) ModerationQueue(ctx context.Context, user *User, statuses string) ([]Photo, error) {
+func (s *PhotoService) ModerationQueue(ctx context.Context, user *User, statuses string, search ...string) ([]Photo, error) {
 	if err := requireModerator(user); err != nil {
 		return nil, err
 	}
@@ -30,14 +31,26 @@ func (s *PhotoService) ModerationQueue(ctx context.Context, user *User, statuses
 		}
 	}
 
-	rows, err := s.store.ListModerationPhotos(ctx)
+	var rows []db.ListModerationPhotosRow
+	err := s.read(ctx, func(q *db.Queries) error {
+		if err := activeAccount(ctx, q, user, true); err != nil {
+			return err
+		}
+		var err error
+		rows, err = q.ListModerationPhotos(ctx)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
 
 	photos := make([]Photo, 0)
+	query := ""
+	if len(search) > 0 {
+		query = strings.ToLower(strings.TrimSpace(search[0]))
+	}
 	for _, row := range rows {
-		if wanted[row.Status] {
+		if wanted[row.Status] && (query == "" || strconv.FormatInt(row.ID, 10) == query || strings.Contains(strings.ToLower(row.Title), query)) {
 			photos = append(photos, managedPhoto(db.GetPhotoRow(row)))
 		}
 	}
@@ -56,6 +69,9 @@ func (s *PhotoService) Edit(ctx context.Context, id int64, user *User, draft Pho
 	}
 
 	err := s.change(ctx, func(q *db.Queries) error {
+		if err := activeAccount(ctx, q, user, true); err != nil {
+			return err
+		}
 		row, err := q.GetPhoto(ctx, id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
@@ -69,7 +85,7 @@ func (s *PhotoService) Edit(ctx context.Context, id int64, user *User, draft Pho
 			return ErrConflict
 		}
 
-		return q.EditPhoto(ctx, db.EditPhotoParams{
+		if err := q.EditPhoto(ctx, db.EditPhotoParams{
 			ID:          id,
 			Title:       draft.Title,
 			Description: draft.Description,
@@ -80,7 +96,10 @@ func (s *PhotoService) Edit(ctx context.Context, id int64, user *User, draft Pho
 			EndYear:     nullYear(draft.EndYear),
 			SourceName:  nullText(draft.SourceName),
 			SourceUrl:   nullText(draft.SourceURL),
-		})
+		}); err != nil {
+			return err
+		}
+		return q.RecordAudit(ctx, db.RecordAuditParams{ActorID: user.ID, TargetID: id, Action: "photo.edit"})
 	})
 	if err != nil {
 		return Photo{}, err
@@ -96,6 +115,9 @@ func (s *PhotoService) Decide(ctx context.Context, id int64, user *User, action 
 	}
 
 	err := s.change(ctx, func(q *db.Queries) error {
+		if err := activeAccount(ctx, q, user, true); err != nil {
+			return err
+		}
 		photo, err := q.GetPhoto(ctx, id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
@@ -118,7 +140,10 @@ func (s *PhotoService) Decide(ctx context.Context, id int64, user *User, action 
 			return err
 		}
 
-		return q.ResolvePhotoReports(ctx, db.ResolvePhotoReportsParams{ResolvedAt: sql.NullInt64{Int64: time.Now().Unix(), Valid: true}, PhotoID: id})
+		if err := q.ResolvePhotoReports(ctx, db.ResolvePhotoReportsParams{ResolvedAt: sql.NullInt64{Int64: time.Now().Unix(), Valid: true}, PhotoID: id}); err != nil {
+			return err
+		}
+		return q.RecordAudit(ctx, db.RecordAuditParams{ActorID: user.ID, TargetID: id, Action: "photo." + action})
 	})
 	if err != nil {
 		return Photo{}, err

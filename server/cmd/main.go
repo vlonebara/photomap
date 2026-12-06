@@ -53,6 +53,9 @@ func run() (runErr error) {
 		return fmt.Errorf("ping database: %w", err)
 	}
 
+	if err := db.Migrate(ctx, connection); err != nil {
+		return fmt.Errorf("migrate database: %w", err)
+	}
 	log.Print("Database connected")
 
 	// preparing authentication and public update notifications
@@ -60,6 +63,20 @@ func run() (runErr error) {
 	if err != nil {
 		return err
 	}
+
+	// configuring the administrator before accepting public requests
+	admin := service.AccountCredentials{
+		Name:     os.Getenv("ADMIN_NAME"),
+		Email:    os.Getenv("ADMIN_EMAIL"),
+		Password: os.Getenv("ADMIN_PASSWORD"),
+	}
+	if err := auth.EnsureAdministrator(ctx, admin); err != nil {
+		return fmt.Errorf("configure administrator: %w", err)
+	}
+	if err := auth.CleanupExpiredSessions(ctx); err != nil {
+		return fmt.Errorf("clean expired sessions: %w", err)
+	}
+	go cleanupExpiredSessions(ctx, auth)
 
 	revision, err := store.GetMapRevision(ctx)
 	if err != nil {
@@ -86,4 +103,19 @@ func run() (runErr error) {
 
 	log.Print("HTTP server stopped")
 	return nil
+}
+
+func cleanupExpiredSessions(ctx context.Context, auth *service.AuthService) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := auth.CleanupExpiredSessions(ctx); err != nil {
+				log.Printf("Clean expired sessions: %v", err)
+			}
+		}
+	}
 }

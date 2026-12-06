@@ -19,8 +19,9 @@ const emit = defineEmits<{
 }>()
 
 const filter = ref<ModerationFilter>('queue')
+const query = ref('')
 const { items, loading, error, reload } = usePhotoList(
-  (signal) => photoMapApi.listModerationPhotos(filter.value, signal),
+  (signal) => photoMapApi.listModerationPhotos(filter.value, signal, query.value.trim()),
   () => emit('sessionExpired'),
 )
 const editedPhoto = shallowRef<ManagedPhoto | null>(null)
@@ -159,6 +160,10 @@ function decide(id: number, action: ModerationAction) {
     </fieldset>
   </form>
   <template v-else>
+    <form class="panel-actions" role="search" @submit.prevent="reload">
+      <input v-model="query" class="field" type="search" aria-label="ID или название снимка" placeholder="ID или название снимка" :disabled="busy" />
+      <button class="button" type="submit" :disabled="busy || loading">Найти</button>
+    </form>
     <div class="panel-filters" aria-label="Фильтр публикаций">
       <button v-for="category in categories" :key="category.id" type="button" class="button"
         :aria-pressed="category.id === filter" :disabled="busy" @click="changeFilter(category.id)">

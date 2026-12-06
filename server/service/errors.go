@@ -10,6 +10,7 @@ var (
 	ErrEmailExists     = errors.New("email already registered")
 	ErrAlreadyReported = errors.New("photo already reported")
 	ErrConflict        = errors.New("operation is not allowed in the current state")
+	ErrProtectedAdmin  = errors.New("environment administrator cannot be banned, deleted or demoted")
 	ErrImageTooLarge   = errors.New("image exceeds the upload limit")
 )
 
